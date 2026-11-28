@@ -1,0 +1,20 @@
+name: Weekly Lake Monitor
+
+on:
+  schedule:
+    - cron: "0 4 * * 1" # Every Monday at 09:30 AM IST (04:00 UTC)
+  workflow_dispatch:
+
+jobs:
+  run-monitor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install earthengine-api
+      - name: Run monitor script
+        env:
+          EARTHENGINE_TOKEN: ${{ secrets.EARTHENGINE_TOKEN }}
+        run: python monitor.py
