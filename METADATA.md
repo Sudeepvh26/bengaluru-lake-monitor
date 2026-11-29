@@ -1,0 +1,29 @@
+# Bengaluru Urban Lakes Water Mask Audit (2017–2026) — Technical Metadata
+
+## 1. Satellite Collection & Grid Specification
+- **Collection:** `COPERNICUS/S2_SR_HARMONIZED` (Sentinel-2 Level-2A Surface Reflectance)
+- **Coordinate Reference System:** `EPSG:32643` (WGS 84 / UTM zone 43N)
+- **Spatial Resolution & Grid:** `10 m` pixel spacing, `3373 × 3213` pixels, bounds `[766080.0, 1421130.0, 798210.0, 1454860.0]`
+- **20 m Band Resampling:** Native `20 m` SWIR bands (`B11`, `B12`) are aligned to the `10 m` `EPSG:32643` export grid using Earth Engine's default resampling at `scale=10`.
+
+## 2. Compositing Windows & Acquisition Logs
+- **Annual Windows:** Each year `Y` (`2017`–`2026`) covers `Y-01-01` to `(Y+1)-01-01` (with `2026` covering available acquisitions through late November 2026).
+- **Scene IDs & Exact Dates:** Full per-scene metadata (`year`, `scene_id`, `system_index`, `acquisition_utc`, `mgrs_tile`, `cloud_pct`) across all 629 intersecting scenes is recorded in `lake_project/s2_scenes_2017_2026.csv`.
+
+## 3. Cloud Masking, Observation Counts & MNDWI Water Classification
+- **Cloud & Shadow Masking:** Uses the Sentinel-2 Scene Classification Layer (`SCL`), masking out classes `[0, 1, 2, 3, 8, 9, 10, 11]` (No Data, Saturated/Defective, Dark Area Pixels, Cloud Shadows, Cloud Medium/High Probability, Thin Cirrus, Snow/Ice).
+- **Valid Observation Count (`valid_obs_count_<year>.tif`):** Per-pixel `int32` sum of unmasked (`1`) observations across all scenes in the annual window.
+- **Compositing & MNDWI (`bengaluru_mndwi_<year>.tif`):** Annual per-pixel median (`ee.ImageCollection.median()`) of `MNDWI = (B3 - B11) / (B3 + B11)` exported as `float32`.
+- **Audited Water Mask (`water_mask_<year>_audited.tif`):** Exported as `uint8` (`nodata=255.0`) with:
+  - `1` = Valid water (`valid_obs_count > 0` and `MNDWI > 0.0`)
+  - `0` = Valid non-water (`valid_obs_count > 0` and `MNDWI <= 0.0`)
+  - `255` = Invalid / zero valid observations (`valid_obs_count == 0`)
+
+## 4. Lake Boundaries
+- **GEE Asset:** `projects/lake-enchrochment/assets/bengaluru_lakes` (`181` unbuffered lake polygons, exported to `lake_project/bengaluru_lakes_unbuffered_181.geojson`).
+- **Buffering:** Any `100 m` buffer used in downstream encroachment checks was applied dynamically in code and is not stored in the base boundary asset.
+- **Official / Surveyed Records:** Surveyed cadastral / Full Tank Level (FTL) boundaries are maintained by Karnataka state authorities (KLCDA / BBMP / BDA / state revenue survey records) and are external to this GEE asset.
+
+## 5. Higher-Resolution Imagery & Cross-Check Notes
+- **NICFI / Planet:** `projects/planet-nicfi/assets/basemaps/asia` (~4.77 m) is not accessible on this GEE account; open GEE Sentinel-2 L2A remains at `10 m` (`20 m` SWIR) without artificial upscaling. Independent high-resolution visual checks (e.g., Bellandur and Varthur for 2019/2024) require Google Earth Pro historical imagery or licensed/Bhuvan VHR archives.
+- **Latest File Versions:** Use `water_mask_<year>_audited.tif`, `bengaluru_mndwi_<year>.tif`, `valid_obs_count_<year>.tif` (`2017–2026`), and `rgb_composite_<year>.tif` / `multispectral_composite_<year>.tif` (`2019`, `2024`). Ignore legacy `bengaluru_water_mask_<year>.tif` and `(1)` duplicate files.
