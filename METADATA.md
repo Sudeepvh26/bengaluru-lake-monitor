@@ -44,3 +44,54 @@
 - **Monthly Water-Frequency Exports:** Generated per-month (`01–12`) distinct valid observation day counts (`monthly_valid_obs_<year>_m<MM>.tif`) and monthly water frequency (`monthly_water_freq_<year>_m<MM>.tif`, ratio of `MNDWI > 0.0` days to valid days, `0.0` when valid days equal `0`) on the `EPSG:32643` `10 m` grid in `lake_project/` for persistence analysis.
 - **Additional RGB & Multispectral Composites:** Added extra-year median composites (`rgb_<year>_extra.tif` with `B4, B3, B2` and `ms_<year>_extra.tif` with `B2, B3, B4, B8, B11, B12`) on `EPSG:32643` at `10 m` in `lake_project/` alongside existing composites.
 - **Independent Reference Imagery Checks:** Sentinel-2 L2A remains at native `10 m` (`20 m` SWIR) without artificial upscaling, and NICFI basemaps are not accessible on this Earth Engine account. Independent visual and accuracy checks rely on Google Earth Pro historical imagery dates (including Bellandur and Varthur) and external sources such as NRSC Bhuvan or licensed commercial VHR data.
+# Bengaluru Lakes Water Detection — V3 Pipeline Metadata
+
+## Overview & Preservation Policy
+- **Pipeline Version:** V3 Multi-Index & Aquatic Vegetation-Aware Water Classification (`COPERNICUS/S2_SR_HARMONIZED`).
+- **Preservation:** All existing V1 and V2 datasets (`lake_project/` and earlier annual/JFM exports) remain untouched. V3 outputs are exported separately to `lake_project_v3/`.
+- **Temporal Coverage & Incomplete Year Notice:** Covers `2017–2026` across separate **Annual** (`YYYY-01-01` to `YYYY-12-31`) and **JFM Dry-Season** (`YYYY-01-01` to `YYYY-04-01`) periods. **2026 is a partial/incomplete calendar year** and must be treated as incomplete in trend and change-detection analyses.
+
+## Spatial Reference, Grid & Boundary Layer
+- **CRS:** `EPSG:32643` (WGS 84 / UTM zone 43N).
+- **Spatial Resolution:** `10 m` output grid (`scale = 10`, Cloud-Optimized GeoTIFF).
+- **Extent (`BOUNDS_32643`):** `[766080.0, 1421130.0, 798210.0, 1454860.0]`.
+- **Lake Reference Layer:** `projects/lake-enchrochment/assets/bengaluru_lakes` (`181` polygons; `LAKE_MASK` = `1` inside polygons, `0` outside; `50 m` focal buffer used only for adaptive Otsu histogram sampling).
+
+## Preprocessing, Distinct-Date Deduplication & NoData Rules
+- **Surface Reflectance Scaling:** `B2`, `B3`, `B4`, `B8`, `B11`, and `B12` are multiplied by `0.0001` at the scene level prior to index calculation (required for `AWEIsh`, `AWEInsh`, `MBWI`, and `EVI`).
+- **Validity Masking:** Excludes `SCL` classes `[0, 1, 2, 3, 8, 9, 10, 11]` and requires valid masks on `B2`, `B3`, `B4`, `B8`, `B11`, and `B12`.
+- **Distinct-Date Deduplication:** Scenes are grouped by UTC date (`YYYY-MM-dd`) into daily mosaics so overlapping granules on the same date do not inflate `valid_obs_days`.
+- **NoData Conventions:** Missing / zero-observation pixels (`valid_obs_days == 0`) are preserved as `NoData` (`255` for `uint8` class/uncertainty masks; `-9999.0` for `float32` probability/index rasters) rather than `0`.
+
+## Spectral Indices & V3 Classification Scheme
+Computed at the individual-scene level before temporal aggregation:
+- **Water Indices (5):** `NDWI`, `MNDWI`, `AWEIsh`, `AWEInsh`, `MBWI` (ensemble vote `water_vote` = fraction of these 5 indices greater than `0.0`).
+- **Vegetation & Land Indices (4):** `NDVI`, `EVI`, `NDMI`, `NDBI`.
+- **Aquatic Vegetation Rule:** Inside `LAKE_MASK == 1`, pixels with `NDVI >= 0.40`, `NDMI > 0.10`, and `NDBI < 0.0` are flagged for aquatic vegetation (`aquatic_veg_vote`) so floating macrophytes/algal mats (such as at Bellandur and Varthur) are separated from terrestrial land and open water.
+- **Adaptive Thresholding:** Otsu threshold (`compute_otsu_threshold`) computed on median `MNDWI` inside the buffered lake zone (`50 m`), combined with `water_prob` ensemble voting.
+
+### V3 Class Codes (`water_mask_<tag>_<year>_v3.tif`)
+| Value | Meaning | Notes |
+| :--- | :--- | :--- |
+| `0` | Non-water / Land | Dry land, built-up, or non-water pixels outside open/veg-water criteria |
+| `1` | Open Water | High ensemble water vote (`>= 0.60`) or `MNDWI > Otsu` with `water_prob >= 0.40` |
+| `2` | Vegetation-Covered Water | Aquatic vegetation inside lakes (`veg_water_prob >= 0.50`, not classified as `1`) |
+| `3` | Uncertain | Borderline/mixed signal (`water_prob >= 0.25` or `veg_water_prob >= 0.25`, not `1` or `2`) |
+| `255` | NoData | Zero valid observation days (`valid_obs_days == 0`) |
+
+### Uncertainty Mask (`uncertainty_<tag>_<year>_v3.tif`)
+- `0`: Confident classification with `valid_obs_days >= 3`.
+- `1`: Uncertain pixel (`uncertain` class or `valid_obs_days < 3`).
+- `255`: NoData (`valid_obs_days == 0`).
+
+## Exported File Naming Convention (`lake_project_v3/`)
+For each `<tag>` (`annual` or `jfm`) and `<year>` (`2017–2026`):
+- `water_mask_<tag>_<year>_v3.tif` (`uint8`, `noData = 255`)
+- `uncertainty_<tag>_<year>_v3.tif` (`uint8`, `noData = 255`)
+- `valid_obs_days_<tag>_<year>_v3.tif` (`int32` count of distinct valid observation days)
+- `water_prob_<tag>_<year>_v3.tif` (`float32`, `noData = -9999.0`)
+- `indices_9band_<tag>_<year>_v3.tif` (`float32` 9-band median stack: `NDWI`, `MNDWI`, `AWEIsh`, `AWEInsh`, `MBWI`, `NDVI`, `EVI`, `NDMI`, `NDBI`, `noData = -9999.0`)
+
+## Validation & Reference Guidance
+- Sentinel-2 L2A remains at native `10 m` (`20 m` SWIR) without artificial upscaling; NICFI basemaps are not accessible on this GEE account.
+- Perform independent accuracy checks (confusion matrix, precision, recall, F1-score, IoU, overall accuracy) on held-out reference points from Google Earth Pro historical dates or external VHR/survey sources—especially across Bellandur, Varthur, and comparator lakes—before finalizing method selection.
